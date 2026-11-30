@@ -1,0 +1,365 @@
+#include <stdio.h>
+#include <string.h>
+#include <ctype.h>
+#include <stdlib.h>
+
+#define MAX_ITEMS 100
+#define DATA_FILE "refind_records.txt"
+
+typedef struct {
+    int itemID;
+    char itemName[50];
+    char category[30];
+    char color[20];
+    char description[100];
+    char location[50];
+    char reporterName[50];
+    char contact[20];
+    char type[10];       /* LOST or FOUND */
+    char status[15];     /* OPEN, MATCHED or RETURNED */
+} Item;
+
+Item items[MAX_ITEMS];
+int totalItems = 0;
+int nextItemID = 101;
+
+/* Reads a complete line safely and removes its newline. */
+void readLine(const char *prompt, char *destination, int size) {
+    size_t length;
+    int ch;
+
+    printf("%s", prompt);
+    if (fgets(destination, size, stdin) == NULL) {
+        destination[0] = '\0';
+        return;
+    }
+
+    length = strlen(destination);
+    if (length > 0 && destination[length - 1] == '\n') {
+        destination[length - 1] = '\0';
+    } else {
+        while ((ch = getchar()) != '\n' && ch != EOF) {
+            /* Clear extra characters from an overlong input line. */
+        }
+    }
+}
+
+/* Reads a menu number and rejects non-numeric input. */
+int readInteger(const char *prompt) {
+    char line[40];
+    char *end;
+    long value;
+
+    while (1) {
+        readLine(prompt, line, sizeof(line));
+        value = strtol(line, &end, 10);
+        while (isspace((unsigned char)*end)) {
+            end++;
+        }
+        if (line[0] != '\0' && *end == '\0') {
+            return (int)value;
+        }
+        printf("Please enter a valid whole number.\n");
+    }
+}
+
+/* Copies user text into a field, rejecting blank values. */
+void readRequired(const char *prompt, char *field, int size) {
+    do {
+        readLine(prompt, field, size);
+        if (field[0] == '\0') {
+            printf("This field cannot be empty. Please try again.\n");
+        }
+    } while (field[0] == '\0');
+}
+
+/* Displays one record. Pointer use avoids copying the whole structure. */
+void displayItem(const Item *item) {
+    printf("\n----------------------------------------\n");
+    printf("Item ID        : %d\n", item->itemID);
+    printf("Item Name      : %s\n", item->itemName);
+    printf("Category       : %s\n", item->category);
+    printf("Colour         : %s\n", item->color);
+    printf("Description    : %s\n", item->description);
+    printf("Location       : %s\n", item->location);
+    printf("Reporter Name  : %s\n", item->reporterName);
+    printf("Contact Number : %s\n", item->contact);
+    printf("Type           : %s\n", item->type);
+    printf("Status         : %s\n", item->status);
+    printf("----------------------------------------\n");
+}
+
+/* Member 2 display module, corrected and integrated. */
+void displayItems(const Item list[], int count) {
+    int i;
+    if (count == 0) {
+        printf("\nNo items have been registered yet.\n");
+        return;
+    }
+    printf("\nTotal registered items: %d\n", count);
+    for (i = 0; i < count; i++) {
+        displayItem(&list[i]);
+    }
+}
+
+/* Returns 1 if key occurs in text, ignoring letter case. */
+int containsIgnoreCase(const char text[], const char key[]) {
+    char lowerText[150];
+    char lowerKey[100];
+    int i;
+
+    if (key[0] == '\0') {
+        return 0;
+    }
+
+    for (i = 0; text[i] != '\0' && i < (int)sizeof(lowerText) - 1; i++) {
+        lowerText[i] = (char)tolower((unsigned char)text[i]);
+    }
+    lowerText[i] = '\0';
+
+    for (i = 0; key[i] != '\0' && i < (int)sizeof(lowerKey) - 1; i++) {
+        lowerKey[i] = (char)tolower((unsigned char)key[i]);
+    }
+    lowerKey[i] = '\0';
+
+    return strstr(lowerText, lowerKey) != NULL;
+}
+
+/* Member 3 search module, adapted to the shared Item structure. */
+void searchItems(const Item list[], int count) {
+    int choice, i, found = 0;
+    char keyword[50];
+
+    printf("\n===== REFIND SEARCH =====\n");
+    printf("1. Search by item name\n");
+    printf("2. Search by category\n");
+    printf("3. Search by colour\n");
+    printf("4. Search by location\n");
+    choice = readInteger("Enter search choice: ");
+
+    if (choice < 1 || choice > 4) {
+        printf("Invalid search choice.\n");
+        return;
+    }
+
+    readRequired("Enter search keyword: ", keyword, sizeof(keyword));
+
+    for (i = 0; i < count; i++) {
+        int match = 0;
+        switch (choice) {
+            case 1: match = containsIgnoreCase(list[i].itemName, keyword); break;
+            case 2: match = containsIgnoreCase(list[i].category, keyword); break;
+            case 3: match = containsIgnoreCase(list[i].color, keyword); break;
+            case 4: match = containsIgnoreCase(list[i].location, keyword); break;
+        }
+        if (match) {
+            displayItem(&list[i]);
+            found++;
+        }
+    }
+
+    if (found == 0) {
+        printf("No matching item found.\n");
+    } else {
+        printf("Total matching items: %d\n", found);
+    }
+}
+
+/* Saves every record as one pipe-separated line.
+   Do not type the | character inside any field. */
+void saveRecords(void) {
+    FILE *fp = fopen(DATA_FILE, "w");
+    int i;
+
+    if (fp == NULL) {
+        printf("Warning: Could not open the data file for saving.\n");
+        return;
+    }
+
+    for (i = 0; i < totalItems; i++) {
+        fprintf(fp, "%d|%s|%s|%s|%s|%s|%s|%s|%s|%s\n",
+                items[i].itemID, items[i].itemName, items[i].category,
+                items[i].color, items[i].description, items[i].location,
+                items[i].reporterName, items[i].contact, items[i].type,
+                items[i].status);
+    }
+    fclose(fp);
+}
+
+/* Loads saved records when the program starts. */
+void loadRecords(void) {
+    FILE *fp = fopen(DATA_FILE, "r");
+    Item temp;
+
+    if (fp == NULL) {
+        return; /* First run: the file does not exist yet. */
+    }
+
+    while (totalItems < MAX_ITEMS &&
+           fscanf(fp, "%d|%49[^|]|%29[^|]|%19[^|]|%99[^|]|%49[^|]|%49[^|]|%19[^|]|%9[^|]|%14[^\n]\n",
+                  &temp.itemID, temp.itemName, temp.category, temp.color,
+                  temp.description, temp.location, temp.reporterName,
+                  temp.contact, temp.type, temp.status) == 10) {
+        items[totalItems] = temp;
+        if (temp.itemID >= nextItemID) {
+            nextItemID = temp.itemID + 1;
+        }
+        totalItems++;
+    }
+    fclose(fp);
+}
+
+/* Adds either a LOST or FOUND report. */
+void addItem(const char itemType[]) {
+    Item *item;
+
+    if (totalItems >= MAX_ITEMS) {
+        printf("Storage is full. Cannot add more records.\n");
+        return;
+    }
+
+    item = &items[totalItems];
+    item->itemID = nextItemID++;
+
+    readRequired("Item name: ", item->itemName, sizeof(item->itemName));
+    readRequired("Category: ", item->category, sizeof(item->category));
+    readRequired("Colour: ", item->color, sizeof(item->color));
+    readRequired("Description: ", item->description, sizeof(item->description));
+    readRequired("Location (where lost/found): ", item->location, sizeof(item->location));
+    readRequired("Reporter name: ", item->reporterName, sizeof(item->reporterName));
+    readRequired("Contact number: ", item->contact, sizeof(item->contact));
+
+    strcpy(item->type, itemType);
+    strcpy(item->status, "OPEN");
+    totalItems++;
+
+    saveRecords();
+    printf("\n%s report registered successfully. Your Item ID is %d.\n",
+           itemType, item->itemID);
+}
+
+/* Counts matching attributes and returns a score from 0 to 100.
+   Only compares OPEN records of opposite types. */
+int matchScore(const Item *lost, const Item *found) {
+    int score = 0;
+
+    if (strcmp(lost->type, "LOST") != 0 || strcmp(found->type, "FOUND") != 0) {
+        return 0;
+    }
+    if (strcmp(lost->status, "OPEN") != 0 || strcmp(found->status, "OPEN") != 0) {
+        return 0;
+    }
+
+    if (containsIgnoreCase(lost->itemName, found->itemName) ||
+        containsIgnoreCase(found->itemName, lost->itemName)) {
+        score += 40;
+    }
+    if (containsIgnoreCase(lost->category, found->category) ||
+        containsIgnoreCase(found->category, lost->category)) {
+        score += 25;
+    }
+    if (containsIgnoreCase(lost->color, found->color) ||
+        containsIgnoreCase(found->color, lost->color)) {
+        score += 20;
+    }
+    if (containsIgnoreCase(lost->location, found->location) ||
+        containsIgnoreCase(found->location, lost->location)) {
+        score += 15;
+    }
+    return score;
+}
+
+/* Shows possible LOST-FOUND pairs scoring at least 50.
+   A score is only a suggestion, not proof of ownership. */
+void findMatches(void) {
+    int i, j, score, foundAny = 0;
+
+    printf("\n===== POSSIBLE MATCHES =====\n");
+    for (i = 0; i < totalItems; i++) {
+        if (strcmp(items[i].type, "LOST") == 0) {
+            for (j = 0; j < totalItems; j++) {
+                if (strcmp(items[j].type, "FOUND") == 0) {
+                    score = matchScore(&items[i], &items[j]);
+                    if (score >= 50) {
+                        printf("\nPossible match: LOST ID %d and FOUND ID %d | Score: %d/100\n",
+                               items[i].itemID, items[j].itemID, score);
+                        printf("Lost item : %s (%s, %s)\n",
+                               items[i].itemName, items[i].color, items[i].location);
+                        printf("Found item: %s (%s, %s)\n",
+                               items[j].itemName, items[j].color, items[j].location);
+                        foundAny = 1;
+                    }
+                }
+            }
+        }
+    }
+    if (!foundAny) {
+        printf("No possible matches found yet.\n");
+    }
+    printf("Please verify ownership with the reporter before returning an item.\n");
+}
+
+/* Changes an OPEN item to MATCHED or RETURNED. */
+void updateStatus(void) {
+    int id, i;
+    char newStatus[15];
+
+    id = readInteger("Enter Item ID to update: ");
+    for (i = 0; i < totalItems; i++) {
+        if (items[i].itemID == id) {
+            printf("Current status: %s\n", items[i].status);
+            printf("1. Mark as MATCHED\n");
+            printf("2. Mark as RETURNED\n");
+            switch (readInteger("Choose status: ")) {
+                case 1: strcpy(newStatus, "MATCHED"); break;
+                case 2: strcpy(newStatus, "RETURNED"); break;
+                default:
+                    printf("Invalid status choice. No change made.\n");
+                    return;
+            }
+            strcpy(items[i].status, newStatus);
+            saveRecords();
+            printf("Item status updated successfully.\n");
+            return;
+        }
+    }
+    printf("Item ID not found.\n");
+}
+
+/* Main menu and program entry point: standard hosted C form. */
+int main(void) {
+    int choice;
+
+    loadRecords();
+
+    do {
+        printf("\n========== REFIND ==========\n");
+        printf("CAMPUS LOST AND FOUND MANAGEMENT\n");
+        printf("1. Report a Lost Item\n");
+        printf("2. Report a Found Item\n");
+        printf("3. View All Items\n");
+        printf("4. Search Items\n");
+        printf("5. View Possible Matches\n");
+        printf("6. Update Item Status\n");
+        printf("7. Exit\n");
+
+        choice = readInteger("Enter your choice: ");
+
+        switch (choice) {
+            case 1: addItem("LOST"); break;
+            case 2: addItem("FOUND"); break;
+            case 3: displayItems(items, totalItems); break;
+            case 4: searchItems(items, totalItems); break;
+            case 5: findMatches(); break;
+            case 6: updateStatus(); break;
+            case 7:
+                saveRecords();
+                printf("Thank you for using ReFind. Goodbye!\n");
+                break;
+            default:
+                printf("Invalid menu choice. Please select 1 to 7.\n");
+        }
+    } while (choice != 7);
+
+    return 0;
+}
